@@ -1,0 +1,34 @@
+import cors from 'cors';
+import express from 'express';
+import studentRoutes from './routes/student.routes.js';
+import healthRoutes from './routes/health.routes.js';
+import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
+import { publicUploadPath, uploadDirectory } from './config/uploads.js';
+import AppError from './utils/AppError.js';
+
+const app = express();
+const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new AppError('This origin is not allowed by the CORS policy.', 403));
+  },
+}));
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: false, limit: '100kb' }));
+app.use(publicUploadPath, express.static(uploadDirectory, { dotfiles: 'deny', index: false, maxAge: '1h' }));
+app.use('/api/health', healthRoutes);
+app.use('/api/students', studentRoutes);
+app.use('/api', (_request, response, next) => {
+  const error = new Error(`API route not found: ${_request.method} ${_request.originalUrl}`);
+  error.statusCode = 404;
+  next(error);
+});
+app.use(notFoundHandler);
+app.use(errorHandler);
+
+export default app;

@@ -20,6 +20,13 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
+app.get('/', (_request, response) => {
+  response.json({
+    status: 'success',
+    message: 'Srijon School API is running successfully.',
+    healthCheck: '/api/health',
+  });
+});
 app.use(publicUploadPath, express.static(uploadDirectory, { dotfiles: 'deny', index: false, maxAge: '1h' }));
 app.use('/api/health', healthRoutes);
 app.use('/api/students', studentRoutes);

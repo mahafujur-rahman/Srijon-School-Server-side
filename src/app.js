@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import cors from 'cors';
 import express from 'express';
 import studentRoutes from './routes/student.routes.js';
@@ -5,6 +6,7 @@ import healthRoutes from './routes/health.routes.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 import { publicUploadPath, uploadDirectory } from './config/uploads.js';
 import AppError from './utils/AppError.js';
+import { connectDatabase } from './config/database.js';
 
 const app = express();
 const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
@@ -28,6 +30,14 @@ app.get('/', (_request, response) => {
   });
 });
 app.use(publicUploadPath, express.static(uploadDirectory, { dotfiles: 'deny', index: false, maxAge: '1h' }));
+app.use('/api', async (_request, _response, next) => {
+  try {
+    await connectDatabase();
+    next();
+  } catch {
+    next(new AppError('Database connection is unavailable.', 503));
+  }
+});
 app.use('/api/health', healthRoutes);
 app.use('/api/students', studentRoutes);
 app.use('/api', (_request, response, next) => {

@@ -1,5 +1,6 @@
 import { APPLYING_CLASSES, GENDER_OPTIONS } from '../models/Student.js';
 import AppError from '../utils/AppError.js';
+import { isCloudPhoto } from '../services/studentPhoto.service.js';
 
 const allowedFields = new Set([
   'studentName', 'dateOfBirth', 'gender', 'applyingClass', 'fatherName', 'motherName',
@@ -27,7 +28,7 @@ function hasSupportedImageSignature(file) {
   return false;
 }
 
-export function validateStudentPayload(input, { file = undefined, partial = false } = {}) {
+export function validateStudentPayload(input, { file = undefined, partial = false, allowStoredPhoto = false } = {}) {
   const values = { ...input };
   const errors = {};
   const unknownFields = Object.keys(values).filter((field) => field !== 'applicationId' && !allowedFields.has(field));
@@ -107,7 +108,7 @@ export function validateStudentPayload(input, { file = undefined, partial = fals
   if (values.studentPhoto !== undefined && typeof values.studentPhoto === 'string' && values.studentPhoto.length > 500) {
     errors.studentPhoto = 'Photo path must be 500 characters or fewer.';
   }
-  if (typeof values.studentPhoto === 'string' && values.studentPhoto && !/^\/uploads\/[A-Za-z0-9._-]+\.(?:png|jpe?g|webp)$/i.test(values.studentPhoto)) {
+  if (typeof values.studentPhoto === 'string' && values.studentPhoto && !/^\/uploads\/[A-Za-z0-9._-]+\.(?:png|jpe?g|webp)$/i.test(values.studentPhoto) && !(allowStoredPhoto && isCloudPhoto(values.studentPhoto))) {
     errors.studentPhoto = 'Upload a PNG, JPEG, or WebP student photo.';
   }
 

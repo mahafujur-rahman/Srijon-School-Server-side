@@ -1,23 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 import Student from '../models/Student.js';
-import { publicUploadPath, removeUploadedPhoto, uploadDirectory } from '../config/uploads.js';
+import { deleteStudentPhoto, readStudentPhoto, saveStudentPhoto } from '../services/studentPhoto.service.js';
 import AppError from '../utils/AppError.js';
 import { generateApplicationId } from '../utils/applicationId.js';
 import { validateStudentPayload } from '../validators/student.validator.js';
-
-const photoExtensionByMime = {
-  'image/jpeg': '.jpg',
-  'image/png': '.png',
-  'image/webp': '.webp',
-};
-
-async function saveStudentPhoto(file) {
-  const filename = `${randomUUID()}${photoExtensionByMime[file.mimetype]}`;
-  await writeFile(path.join(uploadDirectory, filename), file.buffer, { flag: 'wx' });
-  return `${publicUploadPath}/${filename}`;
-}
 
 function parsePagination(query) {
   const page = Math.max(1, Number.parseInt(query.page, 10) || 1);
@@ -51,7 +36,7 @@ export async function createStudent(request, response) {
     });
     response.status(201).json({ message: 'Student application created.', data: student });
   } catch (error) {
-    if (savedPhotoPath) await removeUploadedPhoto(savedPhotoPath);
+    if (savedPhotoPath) await deleteStudentPhoto(savedPhotoPath).catch(() => console.error('Could not clean up uploaded photo.'));
     throw error;
   }
 }
@@ -82,22 +67,13 @@ export async function getStudentPhoto(request, response) {
   const student = await Student.findById(request.params.id).select('studentPhoto').lean();
   if (!student) throw new AppError('Student application not found.', 404);
   if (!student.studentPhoto) throw new AppError('Student photo not found.', 404);
-  const photoName = path.basename(student.studentPhoto);
-  const photoPath = path.join(uploadDirectory, photoName);
-  let photo;
-  try {
-    photo = await readFile(photoPath);
-  } catch (error) {
-    if (error.code === 'ENOENT') throw new AppError('Student photo not found.', 404);
-    throw error;
-  }
-  const contentTypeByExtension = { '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
+  const { buffer, contentType } = await readStudentPhoto(student.studentPhoto);
   response.set({
-    'Content-Type': contentTypeByExtension[path.extname(photoName).toLowerCase()] || 'application/octet-stream',
-    'Cache-Control': 'public, max-age=3600',
+    'Content-Type': contentType,
+    'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
   });
-  response.status(200).send(photo);
+  response.status(200).send(buffer);
 }
 
 export async function updateStudent(request, response) {
@@ -117,26 +93,26 @@ export async function updateStudent(request, response) {
     email: incoming.email ?? student.email,
     presentAddress: incoming.presentAddress ?? student.presentAddress,
     previousSchool: incoming.previousSchool ?? student.previousSchool,
-    studentPhoto: incoming.file ? student.studentPhoto : incoming.studentPhoto ?? student.studentPhoto,
+    studentPhoto: request.file ? student.studentPhoto : incoming.studentPhoto ?? student.studentPhoto,
   };
-  const validated = validateStudentPayload(merged);
+  const validated = validateStudentPayload(merged, { allowStoredPhoto: true });
   const oldPhotoPath = student.studentPhoto;
   let newPhotoPath;
 
   try {
-    if (incoming.file) {
-      newPhotoPath = await saveStudentPhoto(incoming.file);
+    if (request.file) {
+      newPhotoPath = await saveStudentPhoto(request.file);
       validated.studentPhoto = newPhotoPath;
     }
     student.set(validated);
     await student.save();
   } catch (error) {
-    if (newPhotoPath) await removeUploadedPhoto(newPhotoPath);
+    if (newPhotoPath) await deleteStudentPhoto(newPhotoPath).catch(() => console.error('Could not clean up uploaded photo.'));
     throw error;
   }
 
   if (newPhotoPath && oldPhotoPath !== newPhotoPath) {
-    await removeUploadedPhoto(oldPhotoPath).catch((error) => console.error('Could not remove the replaced student photo:', error.message));
+    await deleteStudentPhoto(oldPhotoPath).catch(() => console.error('Could not remove the replaced student photo.'));
   }
   response.status(200).json({ message: 'Student application updated.', data: student });
 }
@@ -145,6 +121,6 @@ export async function deleteStudent(request, response) {
   if (!/^[a-f\d]{24}$/i.test(request.params.id)) throw new AppError('Student ID is invalid.', 400);
   const student = await Student.findByIdAndDelete(request.params.id);
   if (!student) throw new AppError('Student application not found.', 404);
-  await removeUploadedPhoto(student.studentPhoto).catch((error) => console.error('Could not remove the deleted student photo:', error.message));
+  await deleteStudentPhoto(student.studentPhoto).catch(() => console.error('Could not remove the deleted student photo.'));
   response.status(200).json({ message: 'Student application deleted.', data: { id: student.id, applicationId: student.applicationId } });
 }

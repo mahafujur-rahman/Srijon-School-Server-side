@@ -1,9 +1,10 @@
+import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { after, before, test } from 'node:test';
 import mongoose from 'mongoose';
 import app from '../src/app.js';
-import { ensureUploadDirectory, removeUploadedPhoto } from '../src/config/uploads.js';
+import { deleteStudentPhoto } from '../src/services/studentPhoto.service.js';
 import Student from '../src/models/Student.js';
 
 const mongoUri = process.env.MONGODB_URI_TEST || 'mongodb://127.0.0.1:27017/srijon-school-test';
@@ -14,7 +15,6 @@ let createdStudentId;
 before(async () => {
   await mongoose.connect(mongoUri);
   await Student.init();
-  await ensureUploadDirectory();
   server = app.listen(0);
   await once(server, 'listening');
   baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -23,7 +23,7 @@ before(async () => {
 after(async () => {
   if (createdStudentId) {
     const leftover = await Student.findByIdAndDelete(createdStudentId).catch(() => null);
-    if (leftover) await removeUploadedPhoto(leftover.studentPhoto).catch(() => {});
+    if (leftover) await deleteStudentPhoto(leftover.studentPhoto).catch(() => {});
   }
   if (server) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   await mongoose.disconnect();
@@ -54,7 +54,7 @@ test('student API supports validation and complete CRUD against MongoDB', async 
   assert.match(created.applicationId, /^SJR-\d{4}-[A-F\d]{10}$/);
   assert.equal(created.studentName, fields.studentName);
   assert.equal(created.guardianPhone, fields.guardianPhone);
-  assert.equal(created.studentPhoto.startsWith('/uploads/'), true);
+  assert.match(created.studentPhoto, /^cloudinary:(png|jpg|jpeg|webp):srijon-school\/students\//);
   assert.equal(await Student.countDocuments({ applicationId: created.applicationId }), 1);
   await assert.rejects(
     () => Student.create({ ...fields, applicationId: created.applicationId, studentPhoto: created.studentPhoto }),
@@ -67,8 +67,6 @@ test('student API supports validation and complete CRUD against MongoDB', async 
   const blockedOriginResponse = await fetch(`${baseUrl}/api/students`, { headers: { origin: 'https://blocked.example' } });
   assert.equal(blockedOriginResponse.status, 403);
 
-  const publicPhotoResponse = await fetch(`${baseUrl}${created.studentPhoto}`);
-  assert.equal(publicPhotoResponse.status, 200);
   const photoResponse = await fetch(`${baseUrl}/api/students/${created._id}/photo`);
   assert.equal(photoResponse.status, 200);
   assert.match(photoResponse.headers.get('content-type'), /image\/png/);
@@ -120,6 +118,15 @@ test('student API supports validation and complete CRUD against MongoDB', async 
   });
   assert.equal(updateResponse.status, 200);
   assert.equal((await updateResponse.json()).data.studentName, 'Updated Test Learner');
+
+  const replacement = new FormData();
+  replacement.append('studentPhoto', new Blob([photoBytes], { type: 'image/png' }), 'replacement.png');
+  const photoUpdate = await fetch(`${baseUrl}/api/students/${created._id}`, { method: 'PUT', body: replacement });
+  assert.equal(photoUpdate.status, 200);
+  const updatedPhoto = (await photoUpdate.json()).data.studentPhoto;
+  assert.match(updatedPhoto, /^cloudinary:/);
+  assert.notEqual(updatedPhoto, created.studentPhoto);
+  assert.equal((await fetch(`${baseUrl}/api/students/${created._id}/photo`)).status, 200);
 
   const deleteResponse = await fetch(`${baseUrl}/api/students/${created._id}`, {
     method: 'DELETE',

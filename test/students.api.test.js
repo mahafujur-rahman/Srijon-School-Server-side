@@ -61,8 +61,14 @@ test('student API supports validation and complete CRUD against MongoDB', async 
     (error) => error.code === 11000,
   );
 
-  const publicList = await fetch(`${baseUrl}/api/students`);
+  const publicList = await fetch(`${baseUrl}/api/students`, {
+    headers: { origin: 'https://srijon-school-client-side.vercel.app' },
+  });
   assert.equal(publicList.status, 200);
+  assert.equal(
+    publicList.headers.get('access-control-allow-origin'),
+    'https://srijon-school-client-side.vercel.app',
+  );
 
   const blockedOriginResponse = await fetch(`${baseUrl}/api/students`, { headers: { origin: 'https://blocked.example' } });
   assert.equal(blockedOriginResponse.status, 403);

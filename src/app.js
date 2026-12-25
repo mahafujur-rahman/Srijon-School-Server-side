@@ -11,6 +11,7 @@ import { connectDatabase } from './config/database.js';
 const app = express();
 const defaultOrigins = [
   'http://localhost:5173',
+  'https://srijon-school-client-side.vercel.app',
   'https://srijon-school-client-side-176sthijr.vercel.app',
 ];
 const configuredOrigins = (process.env.CLIENT_ORIGIN || '')
